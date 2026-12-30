@@ -3546,8 +3546,28 @@ proc declaredNames(n: PNode; result: var seq[PIdent]) =
     if id != nil: result.add id
   else: discard
 
+proc isSumTypeCaseDecl(n: PNode): bool =
+  ## an unchecked object `case` without a discriminator
+  n.kind == nkRecCase and n.len > 0 and n[0].kind == nkIdentDefs and
+    n[0].len > 0 and n[0][0].kind == nkEmpty
+
+proc sumTypeBranchNames(n: PNode; result: var seq[PIdent]) =
+  ## the branch names of the sum type with the unchecked body `n`
+  case n.kind
+  of nkRefTy, nkPtrTy, nkObjectTy, nkRecList, nkDistinctTy:
+    for it in n: sumTypeBranchNames(it, result)
+  of nkRecCase:
+    if isSumTypeCaseDecl(n):
+      for i in 1..<n.len:
+        if n[i].kind == nkOfBranch:
+          for j in 0..<n[i].len-1:
+            let id = declName(n[i][j])
+            if id != nil: result.add id
+  else: discard
+
 proc enumFieldNames(n: PNode; result: var seq[PIdent]) =
-  ## the fields of the enum types of the type section `n`
+  ## the fields of the enum types of the type section `n`, and the branch
+  ## names of its sum types, which are the fields of a hidden enum
   for def in n:
     if def.kind == nkTypeDef and def.len > 2:
       var t = def[2]
@@ -3557,6 +3577,8 @@ proc enumFieldNames(n: PNode; result: var seq[PIdent]) =
           let x = if f.kind == nkEnumFieldDef: f[0] else: f
           let id = declName(x)
           if id != nil: result.add id
+      else:
+        sumTypeBranchNames(t, result)
 
 proc typeNames(n: PNode; result: var seq[PIdent]) =
   for def in n:
@@ -3590,6 +3612,13 @@ proc mentionsPendingRefs(n: PNode; pending: CountTable[int]; own: seq[PIdent]): 
     for f in n:
       if f.kind == nkEnumFieldDef and mentionsPendingRefs(f[1], pending, own):
         return true
+  of nkRecCase:
+    let isSumType = isSumTypeCaseDecl(n)
+    result = false
+    for it in n:
+      # the branch names of a sum type are declared by it
+      let x = if isSumType and it.kind == nkOfBranch: it[^1] else: it
+      if mentionsPendingRefs(x, pending, own): return true
   of nkIdent, nkSym, nkCharLit..nkTripleStrLit, nkNilLit, nkEmpty, nkCommentStmt:
     result = mentionsPending(n, pending, own)
   else:

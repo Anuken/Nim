@@ -1502,6 +1502,11 @@ proc collectTypeUses(c: PContext; n: PNode; result: var IntSet) =
         name(it[0])
         collectTypeUses(c, it[1], result)
       else: name(it)
+  of nkRecCase:
+    let isSumType = isSumTypeCaseDecl(n)
+    for it in n:
+      # the branch names of a sum type are declared by it
+      collectTypeUses(c, if isSumType and it.kind == nkOfBranch: it[^1] else: it, result)
   of nkIdent, nkSym, nkAccQuoted: collectIdents(c, n, result)
   of nkCharLit..nkNilLit, nkEmpty, nkCommentStmt: discard
   else:
